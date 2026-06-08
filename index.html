@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snake 3D Realista</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    overflow:hidden;
+    background:#000;
+    font-family:Arial, sans-serif;
+}
+
+#ui{
+    position:absolute;
+    top:15px;
+    left:15px;
+    color:white;
+    z-index:100;
+    font-size:22px;
+    font-weight:bold;
+    text-shadow:0 0 10px black;
+}
+
+#msg{
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    color:white;
+    font-size:42px;
+    text-align:center;
+    z-index:100;
+    display:none;
+}
+
+canvas{
+    display:block;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">
+Puntos: <span id="score">0</span>
+</div>
+
+<div id="msg">
+GAME OVER<br>
+<small>Pulsa ESPACIO para reiniciar</small>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+
+<script>
+
+let scene,camera,renderer;
+let snake=[];
+let obstacles=[];
+let food;
+
+let direction={x:1,z:0};
+let nextDirection={x:1,z:0};
+
+let score=0;
+let gameOver=false;
+
+const GRID=30;
+const CELL=2;
+
+init();
+animate();
+
+function init(){
+
+    scene=new THREE.Scene();
+    scene.background=new THREE.Color(0x87ceeb);
+
+    camera=new THREE.PerspectiveCamera(
+        60,
+        window.innerWidth/window.innerHeight,
+        0.1,
+        1000
+    );
+
+    renderer=new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(window.innerWidth,window.innerHeight);
+    renderer.shadowMap.enabled=true;
+    document.body.appendChild(renderer.domElement);
+
+    const ambient=new THREE.AmbientLight(0xffffff,1.2);
+    scene.add(ambient);
+
+    const sun=new THREE.DirectionalLight(0xffffff,2);
+    sun.position.set(20,40,20);
+    sun.castShadow=true;
+    scene.add(sun);
+
+    const floorGeo=new THREE.PlaneGeometry(
+        GRID*CELL,
+        GRID*CELL
+    );
+
+    const floorMat=new THREE.MeshStandardMaterial({
+        color:0x3c9f40
+    });
+
+    const floor=new THREE.Mesh(floorGeo,floorMat);
+    floor.rotation.x=-Math.PI/2;
+    floor.receiveShadow=true;
+    scene.add(floor);
+
+    createSnake();
+    createObstacles();
+    createFood();
+
+    window.addEventListener("keydown",keyControl);
+    window.addEventListener("resize",resize);
+
+    setInterval(updateGame,150);
+}
+
+function createSnake(){
+
+    snake=[];
+
+    for(let i=0;i<4;i++){
+
+        const mesh=new THREE.Mesh(
+            new THREE.BoxGeometry(1.8,1.8,1.8),
+            new THREE.MeshStandardMaterial({
+                color:i===0 ? 0x00ff88 : 0x00cc66
+            })
+        );
+
+        mesh.castShadow=true;
+
+        mesh.position.set(-i*CELL,1,0);
+
+        scene.add(mesh);
+        snake.push(mesh);
+    }
+}
+
+function createObstacles(){
+
+    obstacles.forEach(o=>scene.remove(o));
+    obstacles=[];
+
+    for(let i=0;i<18;i++){
+
+        const h=Math.random()*5+2;
+
+        const obstacle=new THREE.Mesh(
+            new THREE.BoxGeometry(2,h,2),
+            new THREE.MeshStandardMaterial({
+                color:0x666666
+            })
+        );
+
+        obstacle.castShadow=true;
+
+        obstacle.position.set(
+            randomCell(),
+            h/2,
+            randomCell()
+        );
+
+        scene.add(obstacle);
+        obstacles.push(obstacle);
+    }
+}
+
+function createFood(){
+
+    if(food) scene.remove(food);
+
+    food=new THREE.Mesh(
+        new THREE.SphereGeometry(0.8,32,32),
+        new THREE.MeshStandardMaterial({
+            color:0xff3333,
+            emissive:0xaa0000
+        })
+    );
+
+    food.position.set(
+        randomCell(),
+        1,
+        randomCell()
+    );
+
+    scene.add(food);
+}
+
+function randomCell(){
+
+    return (
+        Math.floor(Math.random()*GRID)-GRID/2
+    ) * CELL;
+}
+
+function updateGame(){
+
+    if(gameOver) return;
+
+    direction=nextDirection;
+
+    const head=snake[0];
+
+    const newX=head.position.x + direction.x*CELL;
+    const newZ=head.position.z + direction.z*CELL;
+
+    if(
+        newX > (GRID/2)*CELL ||
+        newX < -(GRID/2)*CELL ||
+        newZ > (GRID/2)*CELL ||
+        newZ < -(GRID/2)*CELL
+    ){
+        endGame();
+        return;
+    }
+
+    for(let i=snake.length-1;i>0;i--){
+
+        snake[i].position.x=
+        snake[i-1].position.x;
+
+        snake[i].position.z=
+        snake[i-1].position.z;
+    }
+
+    head.position.x=newX;
+    head.position.z=newZ;
+
+    for(let i=1;i<snake.length;i++){
+
+        if(
+            head.position.distanceTo(
+                snake[i].position
+            ) < 0.5
+        ){
+            endGame();
+            return;
+        }
+    }
+
+    for(let obs of obstacles){
+
+        if(
+            Math.abs(head.position.x-obs.position.x)<1.5 &&
+            Math.abs(head.position.z-obs.position.z)<1.5
+        ){
+            endGame();
+            return;
+        }
+    }
+
+    if(
+        head.position.distanceTo(food.position)<1.5
+    ){
+        eatFood();
+    }
+
+    updateCamera();
+}
+
+function eatFood(){
+
+    score++;
+    document.getElementById("score").textContent=score;
+
+    const tail=snake[snake.length-1];
+
+    const part=new THREE.Mesh(
+        new THREE.BoxGeometry(1.8,1.8,1.8),
+        new THREE.MeshStandardMaterial({
+            color:0x00cc66
+        })
+    );
+
+    part.position.copy(tail.position);
+
+    scene.add(part);
+    snake.push(part);
+
+    createFood();
+}
+
+function updateCamera(){
+
+    const head=snake[0];
+
+    camera.position.lerp(
+        new THREE.Vector3(
+            head.position.x+12,
+            12,
+            head.position.z+12
+        ),
+        0.08
+    );
+
+    camera.lookAt(head.position);
+}
+
+function keyControl(e){
+
+    if(gameOver && e.code==="Space"){
+        restart();
+        return;
+    }
+
+    switch(e.key){
+
+        case "ArrowUp":
+        case "w":
+        case "W":
+            if(direction.z!==1)
+            nextDirection={x:0,z:-1};
+        break;
+
+        case "ArrowDown":
+        case "s":
+        case "S":
+            if(direction.z!==-1)
+            nextDirection={x:0,z:1};
+        break;
+
+        case "ArrowLeft":
+        case "a":
+        case "A":
+            if(direction.x!==1)
+            nextDirection={x:-1,z:0};
+        break;
+
+        case "ArrowRight":
+        case "d":
+        case "D":
+            if(direction.x!==-1)
+            nextDirection={x:1,z:0};
+        break;
+    }
+}
+
+function endGame(){
+
+    gameOver=true;
+    document.getElementById("msg").style.display="block";
+}
+
+function restart(){
+
+    snake.forEach(s=>scene.remove(s));
+
+    score=0;
+    document.getElementById("score").textContent="0";
+
+    direction={x:1,z:0};
+    nextDirection={x:1,z:0};
+
+    document.getElementById("msg").style.display="none";
+
+    createSnake();
+    createFood();
+
+    gameOver=false;
+}
+
+function resize(){
+
+    camera.aspect=
+        window.innerWidth/window.innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+}
+
+function animate(){
+
+    requestAnimationFrame(animate);
+
+    const t=Date.now()*0.005;
+
+    if(food){
+        food.position.y=
+        1+Math.sin(t)*0.3;
+
+        food.rotation.y+=0.03;
+    }
+
+    renderer.render(scene,camera);
+}
+
+</script>
+</body>
+</html>
